@@ -1,0 +1,38 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>diskfull Â· NexHigh</title>
+<style>
+  :root { color-scheme: dark; --bg:#0a0c12; --panel:#12151d; --line:rgba(255,255,255,.1); --text:#eef0f6; --muted:#a7acbc; --accent:#22C55E; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; --sans:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.6; min-height:100vh; }
+  main { max-width:760px; margin:0 auto; padding:56px 24px 40px; }
+  .brand { display:flex; align-items:center; gap:10px; margin-bottom:36px; }
+  .mark { font-family:var(--mono); font-size:12px; letter-spacing:.18em; color:var(--accent); border:1px solid var(--line); border-radius:999px; padding:6px 12px; }
+  h1 { font-size:44px; margin:0 0 8px; letter-spacing:-.03em; }
+  .pitch { color:var(--muted); font-size:17px; margin:0 0 28px; }
+  section { border:1px solid var(--line); background:var(--panel); border-radius:14px; padding:18px 20px; margin-bottom:14px; }
+  h2 { font-family:var(--mono); font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); margin:0 0 10px; }
+  pre { margin:0; font-family:var(--mono); font-size:13.5px; color:var(--text); white-space:pre-wrap; }
+  a { color:var(--accent); }
+  footer { margin-top:28px; font-family:var(--mono); font-size:11.5px; letter-spacing:.06em; color:var(--muted); display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  @media (max-width:560px){ h1 { font-size:32px } main { padding:32px 16px } }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><span class="mark">NEXHIGH</span></div>
+  <h1>diskfull</h1>
+  <p class="pitch">Find out what is eating your disk.</p>
+  <section><h2>Usage</h2><pre>diskfull [path] [--top 15] [--min-size 50MB] [--json]</pre></section>
+  <section><h2>Install</h2><pre>git clone https://github.com/shivang-jindal/diskfull.git
+cd diskfull
+npm install   # dev dependencies only; the CLI runs on Node 24
+node src/cli.ts --help</pre></section>
+  <section><h2>Source</h2><pre><a href="https://github.com/shivang-jindal/diskfull">github.com/shivang-jindal/diskfull</a> Â· MIT licensed</pre></section>
+  <footer><span>Â© 2026 NexHigh. All rights reserved.</span><span>diskfull Â· Firebase Hosting</span></footer>
+</main>
+</body>
+</html>

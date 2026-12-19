@@ -1,0 +1,7 @@
+﻿{
+  "hosting": {
+    "target": "diskfull",
+    "public": "site",
+    "ignore": ["firebase.json", "**/.*"]
+  }
+}
