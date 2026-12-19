@@ -1,0 +1,36 @@
+{
+  "name": "diskfull",
+  "version": "0.1.0",
+  "description": "Find what is eating your disk: biggest files and folders, sizes by extension, and junk candidates with safe cleanup suggestions. Never deletes.",
+  "type": "module",
+  "bin": {
+    "diskfull": "src/cli.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "test": "node --test test/*.test.ts"
+  },
+  "keywords": [
+    "disk",
+    "du",
+    "space",
+    "node_modules",
+    "cache",
+    "cleanup",
+    "cli"
+  ],
+  "author": "Shivang Jindal",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shivang-jindal/diskfull.git"
+  }
+}
