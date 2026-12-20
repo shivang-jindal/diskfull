@@ -34,7 +34,7 @@ There are no runtime or development dependencies.
 ## Usage
 
 ```sh
-diskfull [path] [--top 15] [--min-size 50MB] [--json]
+diskfull [path] [--top 15] [--min-size 50MB] [--json | --html report.html]
 ```
 
 Scan the current directory:
@@ -55,6 +55,13 @@ Machine-readable output:
 node src/cli.ts ~/Projects --json
 ```
 
+A shareable HTML dashboard with size bars (`-` for stdout):
+
+```sh
+node src/cli.ts ~/Projects --html report.html
+node src/cli.ts ~/Projects --html -
+```
+
 ### Options
 
 | Option | Meaning |
@@ -62,10 +69,12 @@ node src/cli.ts ~/Projects --json
 | `--top <n>` | How many files and folders to list. Default `15`. |
 | `--min-size <n>` | Only list files and folders at least this large. Accepts `B`, `KB`, `MB`, `GB`, `TB` (binary units) or a raw byte count. Default `0`. |
 | `--json` | Print JSON instead of text. |
+| `--html <file>` | Write a standalone HTML dashboard instead (summary chips, biggest files/folders/extensions with proportional bars, junk cards, issues). `-` prints it to stdout. |
 | `-h`, `--help` | Show help. |
 | `-v`, `--version` | Show the version. |
 
-Both `--opt value` and `--opt=value` work.
+Both `--opt value` and `--opt=value` work. `--json` and `--html` are mutually
+exclusive.
 
 ## What the report contains
 
@@ -91,7 +100,7 @@ Suggestions are printed for review only. Nothing is executed, and the scanner's 
 | --- | --- |
 | `0` | Scan completed |
 | `1` | Scan completed with issues, was cancelled, or the path is unusable |
-| `2` | Invalid usage |
+| `2` | Invalid usage, or the report could not be written |
 
 ## Limits
 

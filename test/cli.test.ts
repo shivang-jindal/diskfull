@@ -11,15 +11,19 @@ function capture(tree: VNode, options: { cwd?: string; signal?: AbortSignal } = 
   io: DiskIO;
   out: string[];
   err: string[];
+  writes: Array<{ path: string; content: string }>;
 } {
   const out: string[] = [];
   const err: string[] = [];
+  const writes: Array<{ path: string; content: string }> = [];
   return {
     out,
     err,
+    writes,
     io: {
       stdout: (text) => out.push(text),
       stderr: (text) => err.push(text),
+      writeFile: (path, content) => writes.push({ path, content }),
       platform: "linux",
       clock: () => NOW,
       cwd: options.cwd ?? "/work",
@@ -141,4 +145,63 @@ test("cli --version prints the version", async () => {
   const { io, out } = capture(tree());
   assert.equal(await main(["--version"], makeDiskFs(tree()), io), 0);
   assert.equal(out.join("").trim(), "0.1.0");
+});
+
+test("cli --html - prints a self-contained dashboard", async () => {
+  const { io, out } = capture(tree());
+  const code = await main(["/work", "--html", "-"], makeDiskFs(tree()), io);
+  assert.equal(code, 0);
+  const html = out.join("");
+  assert.match(html, /<!doctype html>/i);
+  assert.match(html, /<style>/);
+  assert.ok(!html.includes("<link"));
+  assert.match(html, /Biggest files/);
+  assert.match(html, /big\.bin/);
+  assert.match(html, /Biggest folders/);
+  assert.match(html, /By extension/);
+  assert.match(html, /Junk candidates/);
+  assert.match(html, /nothing was deleted/);
+});
+
+test("cli --html <file> writes the dashboard and says where", async () => {
+  const { io, out, writes } = capture(tree());
+  const code = await main(["/work", "--html", "report.html"], makeDiskFs(tree()), io);
+  assert.equal(code, 0);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0]!.path, "report.html");
+  assert.match(writes[0]!.content, /<!doctype html>/i);
+  assert.match(out.join(""), /wrote report\.html/);
+});
+
+test("cli --html escapes paths", async () => {
+  const hostile = dir({ "a<b>&c.txt": file(10) });
+  const { io, out } = capture(hostile);
+  await main(["/", "--html", "-"], makeDiskFs(hostile), io);
+  const html = out.join("");
+  assert.ok(!html.includes("<b>"));
+  assert.match(html, /a&lt;b&gt;&amp;c\.txt/);
+});
+
+test("cli rejects --json with --html", async () => {
+  const { io, err } = capture(tree());
+  assert.equal(await main(["/work", "--json", "--html", "-"], makeDiskFs(tree()), io), 2);
+  assert.match(err.join(""), /cannot be combined/);
+});
+
+test("cli --html without a value is a usage error", async () => {
+  const { io, err } = capture(tree());
+  assert.equal(await main(["/work", "--html"], makeDiskFs(tree()), io), 2);
+  assert.match(err.join(""), /--html needs a file path/);
+});
+
+test("cli exits 2 when the dashboard cannot be written", async () => {
+  const captured = capture(tree());
+  const io: DiskIO = {
+    ...captured.io,
+    writeFile: () => {
+      throw new Error("disk full");
+    },
+  };
+  assert.equal(await main(["/work", "--html", "report.html"], makeDiskFs(tree()), io), 2);
+  assert.match(captured.err.join(""), /cannot write report\.html: disk full/);
 });

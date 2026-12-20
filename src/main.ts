@@ -2,10 +2,12 @@ import type { ScanReport } from "./scan.ts";
 import { scanDisk } from "./scan.ts";
 import type { DiskFs } from "./scan.ts";
 import { formatCount, formatSize, parseSize } from "./size.ts";
+import { renderHtml } from "./html.ts";
 
 export interface DiskIO {
   stdout(text: string): void;
   stderr(text: string): void;
+  writeFile(path: string, content: string): void;
   platform: NodeJS.Platform;
   clock(): number;
   cwd: string;
@@ -17,6 +19,7 @@ export interface ParsedArgs {
   top: number;
   minSize: number;
   json: boolean;
+  html: string | null;
   help: boolean;
   version: boolean;
 }
@@ -24,7 +27,7 @@ export interface ParsedArgs {
 export const HELP = `diskfull - find out what is eating your disk
 
 Usage:
-  diskfull [path] [--top 15] [--min-size 50MB] [--json]
+  diskfull [path] [--top 15] [--min-size 50MB] [--json | --html report.html]
 
 Scans a directory (never following symlinks), aggregating sizes per folder
 and per extension, and lists junk candidates (node_modules, .git, caches,
@@ -38,13 +41,14 @@ Options:
   --min-size <n>   Only list files/folders at least this large. Accepts
                    B, KB, MB, GB, TB (binary units) or a raw byte count.
   --json           Print a machine-readable report.
+  --html <file>    Write a standalone HTML dashboard instead. Use - for stdout.
   -h, --help       Show this help.
   -v, --version    Show the version.
 
 Exit codes:
   0  scan completed
   1  scan completed with issues, was cancelled, or the path is unusable
-  2  invalid usage
+  2  invalid usage, or the report could not be written
 `;
 
 export const VERSION = "0.1.0";
@@ -65,13 +69,21 @@ function parseMinSize(value: string): number {
 }
 
 export function parseArgs(argv: string[]): ParsedArgs {
-  const parsed: ParsedArgs = { path: null, top: 15, minSize: 0, json: false, help: false, version: false };
+  const parsed: ParsedArgs = { path: null, top: 15, minSize: 0, json: false, html: null, help: false, version: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--json") parsed.json = true;
     else if (arg === "-h" || arg === "--help") parsed.help = true;
     else if (arg === "-v" || arg === "--version") parsed.version = true;
-    else if (arg === "--top") {
+    else if (arg === "--html") {
+      const value = argv[i + 1];
+      if (value === undefined) throw new UsageError("--html needs a file path (use - for stdout)");
+      i += 1;
+      parsed.html = value;
+    } else if (arg.startsWith("--html=")) {
+      parsed.html = arg.slice("--html=".length);
+      if (!parsed.html) throw new UsageError("--html needs a file path (use - for stdout)");
+    } else if (arg === "--top") {
       const value = argv[i + 1];
       if (value === undefined) throw new UsageError("--top needs a value");
       i += 1;
@@ -89,6 +101,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     else if (parsed.path === null) parsed.path = arg;
     else throw new UsageError(`only one path can be scanned at a time (got "${parsed.path}" and "${arg}")`);
   }
+  if (parsed.json && parsed.html !== null) throw new UsageError("--json and --html cannot be combined");
   return parsed;
 }
 
@@ -177,7 +190,20 @@ export async function main(argv: string[], fs: DiskFs, io: DiskIO): Promise<numb
     platform: io.platform,
   });
 
-  if (args.json) io.stdout(`${JSON.stringify(report, null, 2)}\n`);
+  if (args.html !== null) {
+    const document = renderHtml(report);
+    if (args.html === "-") {
+      io.stdout(document);
+    } else {
+      try {
+        io.writeFile(args.html, document);
+      } catch (error) {
+        io.stderr(`diskfull: cannot write ${args.html}: ${(error as Error).message}`);
+        return 2;
+      }
+      io.stdout(`diskfull: wrote ${args.html}\n`);
+    }
+  } else if (args.json) io.stdout(`${JSON.stringify(report, null, 2)}\n`);
   else io.stdout(`${renderText(report)}\n`);
 
   if (report.cancelled) return 1;

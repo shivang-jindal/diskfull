@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { promises as fsp } from "node:fs";
+import { promises as fsp, writeFileSync } from "node:fs";
 import { main } from "./main.ts";
 import type { DiskFs } from "./scan.ts";
 
@@ -35,6 +35,7 @@ process.exitCode = await main(process.argv.slice(2), diskFs, {
   stderr: (text) => {
     process.stderr.write(text);
   },
+  writeFile: (path, content) => writeFileSync(path, content),
   platform: process.platform,
   clock: () => Date.now(),
   cwd: process.cwd(),
