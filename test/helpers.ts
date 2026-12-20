@@ -2,7 +2,7 @@ import type { DiskFs } from "../src/scan.ts";
 
 export type VNode =
   | { type: "dir"; children: Record<string, VNode> }
-  | { type: "file"; size: number; mtimeMs?: number }
+  | { type: "file"; size: number; mtimeMs?: number; content?: string }
   | { type: "link" };
 
 export function dir(children: Record<string, VNode>): VNode {
@@ -11,6 +11,11 @@ export function dir(children: Record<string, VNode>): VNode {
 
 export function file(size: number, mtimeMs?: number): VNode {
   return { type: "file", size, mtimeMs };
+}
+
+/** A file whose size is the UTF-8 length of `content`, so hashing can tell copies apart. */
+export function fileWithContent(content: string, mtimeMs?: number): VNode {
+  return { type: "file", size: new TextEncoder().encode(content).length, content, mtimeMs };
 }
 
 export function link(): VNode {
@@ -74,6 +79,13 @@ export function makeDiskFs(tree: VNode, options: FakeFsOptions = {}): DiskFs {
         size: node.size,
         mtimeMs: node.mtimeMs ?? 0,
       };
+    },
+    async *open(path) {
+      const node = lookup(path);
+      if (!node || node.type !== "file") {
+        throw Object.assign(new Error(`ENOENT: no such file '${path}'`), { code: "ENOENT" });
+      }
+      yield new TextEncoder().encode(node.content ?? "");
     },
   };
 }

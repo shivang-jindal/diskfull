@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { main } from "../src/main.ts";
 import type { DiskIO } from "../src/main.ts";
-import { dir, file, makeDiskFs } from "./helpers.ts";
+import { dir, file, fileWithContent, makeDiskFs } from "./helpers.ts";
 import type { VNode } from "./helpers.ts";
 
 const NOW = 1_700_000_000_000;
@@ -145,6 +145,43 @@ test("cli --version prints the version", async () => {
   const { io, out } = capture(tree());
   assert.equal(await main(["--version"], makeDiskFs(tree()), io), 0);
   assert.equal(out.join("").trim(), "0.1.0");
+});
+
+test("cli --duplicates reports identical files", async () => {
+  const dup = dir({ work: dir({ a: fileWithContent("same"), b: fileWithContent("same"), c: fileWithContent("diff") }) });
+  const { io, out } = capture(dup);
+  assert.equal(await main(["/work", "--duplicates"], makeDiskFs(dup), io), 0);
+  const text = out.join("");
+  assert.match(text, /duplicate files \(1 group, 4 B could be reclaimed\)/);
+  assert.match(text, /\/work\/a/);
+  assert.match(text, /\/work\/b/);
+  const duplicateSection = text.slice(text.indexOf("duplicate files"));
+  assert.ok(!duplicateSection.includes("/work/c"));
+});
+
+test("cli --duplicates --json includes the groups", async () => {
+  const dup = dir({ work: dir({ a: fileWithContent("same"), b: fileWithContent("same") }) });
+  const { io, out } = capture(dup);
+  await main(["/work", "--duplicates", "--json"], makeDiskFs(dup), io);
+  const report = JSON.parse(out.join(""));
+  assert.equal(report.duplicates.length, 1);
+  assert.deepEqual(report.duplicates[0].paths.sort(), ["/work/a", "/work/b"]);
+  assert.equal(report.duplicates[0].wasted, 4);
+});
+
+test("cli --json has no duplicates field unless asked", async () => {
+  const { io, out } = capture(tree());
+  await main(["/work", "--json"], makeDiskFs(tree()), io);
+  assert.equal(JSON.parse(out.join("")).duplicates, undefined);
+});
+
+test("cli --duplicates --html includes the section", async () => {
+  const dup = dir({ work: dir({ a: fileWithContent("same"), b: fileWithContent("same") }) });
+  const { io, out } = capture(dup);
+  await main(["/work", "--duplicates", "--html", "-"], makeDiskFs(dup), io);
+  const html = out.join("");
+  assert.match(html, /Duplicate files/);
+  assert.match(html, /\/work\/a/);
 });
 
 test("cli --html - prints a self-contained dashboard", async () => {

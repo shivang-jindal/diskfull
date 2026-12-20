@@ -4,6 +4,7 @@
  * The DiskFs interface has no delete operation on purpose: this tool can
  * measure and suggest, but it cannot remove anything.
  */
+import { createHash } from "node:crypto";
 
 export interface DirEntry {
   name: string;
@@ -22,6 +23,8 @@ export interface FileStat {
 export interface DiskFs {
   readdir(path: string): Promise<DirEntry[]>;
   lstat(path: string): Promise<FileStat>;
+  /** File contents as chunks. Only the --duplicates pass reads them. */
+  open(path: string): AsyncIterable<Uint8Array>;
 }
 
 export interface ScanOptions {
@@ -33,6 +36,8 @@ export interface ScanOptions {
   oldLogDays?: number;
   platform?: NodeJS.Platform;
   maxDepth?: number;
+  /** Also hash same-size files and report identical ones. */
+  duplicates?: boolean;
 }
 
 export interface FileRecord {
@@ -66,6 +71,15 @@ export interface ScanIssue {
   message: string;
 }
 
+export interface DuplicateGroup {
+  /** sha256 of the file contents, identical for every path in the group. */
+  hash: string;
+  size: number;
+  paths: string[];
+  /** Bytes reclaimable by keeping one copy: size * (paths.length - 1). */
+  wasted: number;
+}
+
 export interface ScanReport {
   root: string;
   files: number;
@@ -79,6 +93,8 @@ export interface ScanReport {
   junk: JunkRecord[];
   issues: ScanIssue[];
   symlinksSkipped: number;
+  /** Present only when the scan was asked for duplicates. */
+  duplicates?: DuplicateGroup[];
 }
 
 interface JunkDirPattern {
@@ -201,6 +217,8 @@ export async function scanDisk(fs: DiskFs, options: ScanOptions): Promise<ScanRe
   const junkDirs: Array<{ path: string; pattern: JunkDirPattern }> = [];
   const oldLogs = new Map<string, { bytes: number; files: number }>();
   const extensions = new Map<string, { bytes: number; files: number }>();
+  // Only files whose size repeats can be duplicates, so group by size and hash later.
+  const bySize = options.duplicates ? new Map<number, string[]>() : null;
   let topFiles: FileRecord[] = [];
   const oldLogCutoff = now - oldLogDays * 86_400_000;
 
@@ -261,6 +279,12 @@ export async function scanDisk(fs: DiskFs, options: ScanOptions): Promise<ScanRe
       report.totalBytes += stat.size;
       totals.size += stat.size;
       totals.files += 1;
+
+      if (bySize) {
+        const sameSize = bySize.get(stat.size);
+        if (sameSize) sameSize.push(full);
+        else bySize.set(stat.size, [full]);
+      }
 
       const ext = extensionOf(entry.name);
       const extTotals = extensions.get(ext) ?? { bytes: 0, files: 0 };
@@ -340,8 +364,51 @@ export async function scanDisk(fs: DiskFs, options: ScanOptions): Promise<ScanRe
   }
   report.junk = junkRecords.sort((a, b) => b.bytes - a.bytes);
 
+  if (bySize) {
+    const groups: DuplicateGroup[] = [];
+    const candidates = [...bySize.entries()].filter(([size, paths]) => size > 0 && paths.length > 1);
+    for (const [size, paths] of candidates) {
+      if (signal?.aborted) {
+        report.cancelled = true;
+        break;
+      }
+      const byHash = new Map<string, string[]>();
+      for (const file of paths) {
+        if (signal?.aborted) {
+          report.cancelled = true;
+          break;
+        }
+        const digest = await hashFile(fs, file);
+        if (typeof digest !== "string") {
+          report.issues.push({ path: file, message: `cannot hash for duplicate check: ${digest.error}` });
+          continue;
+        }
+        const same = byHash.get(digest);
+        if (same) same.push(file);
+        else byHash.set(digest, [file]);
+      }
+      if (report.cancelled) break;
+      for (const [hash, same] of byHash) {
+        if (same.length < 2) continue;
+        groups.push({ hash, size, paths: same, wasted: size * (same.length - 1) });
+      }
+    }
+    report.duplicates = groups.sort((a, b) => b.wasted - a.wasted || b.size - a.size);
+  }
+
   report.elapsedMs = clock() - started;
   return report;
+}
+
+/** Stream a file through sha256 without ever holding it whole in memory. */
+async function hashFile(fs: DiskFs, path: string): Promise<string | { error: string }> {
+  const hash = createHash("sha256");
+  try {
+    for await (const chunk of fs.open(path)) hash.update(chunk);
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+  return hash.digest("hex");
 }
 
 function errorMessage(error: unknown): string {

@@ -20,6 +20,7 @@ export interface ParsedArgs {
   minSize: number;
   json: boolean;
   html: string | null;
+  duplicates: boolean;
   help: boolean;
   version: boolean;
 }
@@ -28,15 +29,21 @@ export const HELP = `diskfull - find out what is eating your disk
 
 Usage:
   diskfull [path] [--top 15] [--min-size 50MB] [--json | --html report.html]
+  diskfull [path] --duplicates [--json | --html report.html]
 
 Scans a directory (never following symlinks), aggregating sizes per folder
 and per extension, and lists junk candidates (node_modules, .git, caches,
 old logs) with cleanup suggestions.
 
+--duplicates also hashes files that share a size (sha256, streamed) and
+groups the identical ones, so you can see what is stored twice and how much
+space keeping one copy would reclaim.
+
 This tool never deletes anything. It prints what it found and a command you
 could review and run yourself.
 
 Options:
+  --duplicates     Report identical files by content hash.
   --top <n>        How many files and folders to list. Default 15.
   --min-size <n>   Only list files/folders at least this large. Accepts
                    B, KB, MB, GB, TB (binary units) or a raw byte count.
@@ -69,10 +76,11 @@ function parseMinSize(value: string): number {
 }
 
 export function parseArgs(argv: string[]): ParsedArgs {
-  const parsed: ParsedArgs = { path: null, top: 15, minSize: 0, json: false, html: null, help: false, version: false };
+  const parsed: ParsedArgs = { path: null, top: 15, minSize: 0, json: false, html: null, duplicates: false, help: false, version: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--json") parsed.json = true;
+    else if (arg === "--duplicates") parsed.duplicates = true;
     else if (arg === "-h" || arg === "--help") parsed.help = true;
     else if (arg === "-v" || arg === "--version") parsed.version = true;
     else if (arg === "--html") {
@@ -126,6 +134,7 @@ export function renderText(report: ScanReport): string {
     ...report.topFiles.map((record) => record.size),
     ...report.topDirs.map((record) => record.size),
     ...report.junk.map((record) => record.bytes),
+    ...(report.duplicates ?? []).map((group) => group.size),
   ];
   const sizeWidth = Math.max(4, ...allSizes.map((size) => formatSize(size).length));
 
@@ -151,6 +160,16 @@ export function renderText(report: ScanReport): string {
     lines.push(`  ${pad(formatSize(junk.bytes), sizeWidth)}  ${junk.kind}  ${junk.path}`);
     lines.push(`  ${" ".repeat(sizeWidth)}  ${junk.note}`);
     lines.push(`  ${" ".repeat(sizeWidth)}  suggestion: ${junk.suggestion}`);
+  }
+
+  if (report.duplicates !== undefined) {
+    const wasted = report.duplicates.reduce((sum, group) => sum + group.wasted, 0);
+    lines.push(`duplicate files (${plural(report.duplicates.length, "group")}, ${formatSize(wasted)} could be reclaimed)`);
+    if (report.duplicates.length === 0) lines.push("  (none)");
+    for (const group of report.duplicates) {
+      lines.push(`  ${pad(formatSize(group.size), sizeWidth)}  x${group.paths.length}  sha256 ${group.hash.slice(0, 12)}  (${formatSize(group.wasted)} reclaimable)`);
+      for (const filePath of group.paths) lines.push(`  ${" ".repeat(sizeWidth)}  ${filePath}`);
+    }
   }
 
   if (report.issues.length > 0) {
@@ -188,6 +207,7 @@ export async function main(argv: string[], fs: DiskFs, io: DiskIO): Promise<numb
     signal: io.signal,
     clock: io.clock,
     platform: io.platform,
+    duplicates: args.duplicates,
   });
 
   if (args.html !== null) {

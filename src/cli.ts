@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { promises as fsp, writeFileSync } from "node:fs";
+import { createReadStream, promises as fsp, writeFileSync } from "node:fs";
 import { main } from "./main.ts";
 import type { DiskFs } from "./scan.ts";
 
@@ -14,6 +14,7 @@ const diskFs: DiskFs = {
       mtimeMs: stats.mtimeMs,
     };
   },
+  open: (path) => createReadStream(path),
 };
 
 const controller = new AbortController();

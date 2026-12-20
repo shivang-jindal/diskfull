@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scanDisk } from "../src/scan.ts";
-import type { ScanOptions } from "../src/scan.ts";
+import type { DiskFs, ScanOptions } from "../src/scan.ts";
 import { formatSize, parseSize } from "../src/size.ts";
-import { dir, file, link, makeDiskFs, mountAt } from "./helpers.ts";
+import { dir, file, fileWithContent, link, makeDiskFs, mountAt } from "./helpers.ts";
 import type { VNode } from "./helpers.ts";
 
 const NOW = 1_700_000_000_000;
@@ -214,4 +214,63 @@ test("scanDisk uses platform-specific cleanup suggestions", async () => {
   assert.match(win.junk[0]!.suggestion, /Remove-Item -Recurse -Force/);
   const posix = await scan(dir({ ".cache": dir({ x: file(1) }) }), "/d", { platform: "linux" });
   assert.match(posix.junk[0]!.suggestion, /rm -rf/);
+});
+
+test("scanDisk finds duplicate files by content when asked", async () => {
+  const tree = dir({
+    a: fileWithContent("hello"),
+    b: fileWithContent("hello"),
+    c: fileWithContent("world"), // same size as a and b, different bytes
+    d: fileWithContent("other"),
+  });
+  const report = await scan(tree, "/data", { duplicates: true });
+  assert.equal(report.duplicates!.length, 1);
+  const group = report.duplicates![0]!;
+  assert.deepEqual([...group.paths].sort(), ["/data/a", "/data/b"]);
+  assert.equal(group.size, 5);
+  assert.equal(group.wasted, 5);
+  assert.match(group.hash, /^[0-9a-f]{64}$/);
+});
+
+test("scanDisk leaves duplicates undefined without the option", async () => {
+  const report = await scan(sampleTree(), "/data");
+  assert.equal(report.duplicates, undefined);
+});
+
+test("scanDisk skips empty files in duplicate detection", async () => {
+  const tree = dir({ e1: fileWithContent(""), e2: fileWithContent(""), u: fileWithContent("unique") });
+  const report = await scan(tree, "/data", { duplicates: true });
+  assert.deepEqual(report.duplicates, []);
+});
+
+test("scanDisk sorts duplicate groups by reclaimable bytes", async () => {
+  const tree = dir({
+    "big-a": fileWithContent("0123456789"),
+    "big-b": fileWithContent("0123456789"),
+    "big-c": fileWithContent("0123456789"),
+    "small-a": fileWithContent("xy"),
+    "small-b": fileWithContent("xy"),
+  });
+  const report = await scan(tree, "/data", { duplicates: true });
+  assert.equal(report.duplicates!.length, 2);
+  assert.equal(report.duplicates![0]!.paths.length, 3);
+  assert.equal(report.duplicates![0]!.wasted, 20);
+  assert.equal(report.duplicates![1]!.wasted, 2);
+});
+
+test("scanDisk reports a file it cannot hash and keeps the rest", async () => {
+  const tree = mountAt("/data", dir({ a: fileWithContent("same"), b: fileWithContent("same") }));
+  const base = makeDiskFs(tree);
+  const fs: DiskFs = {
+    ...base,
+    open: (path) =>
+      path === "/data/a"
+        ? (async function* () {
+            throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+          })()
+        : base.open(path),
+  };
+  const report = await scanDisk(fs, { root: "/data", platform: "linux", clock: () => NOW, duplicates: true });
+  assert.ok(report.issues.some((issue) => issue.path === "/data/a" && /cannot hash/.test(issue.message)));
+  assert.equal(report.duplicates!.length, 0);
 });

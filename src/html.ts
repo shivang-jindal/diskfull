@@ -61,6 +61,32 @@ function junkSection(report: ScanReport): string {
   </section>`;
 }
 
+function duplicatesSection(report: ScanReport): string {
+  if (report.duplicates === undefined) return "";
+  if (report.duplicates.length === 0) {
+    return `<section><h2>Duplicate files</h2><p class="muted">None found.</p></section>`;
+  }
+  const wasted = report.duplicates.reduce((sum, group) => sum + group.wasted, 0);
+  const rows = report.duplicates
+    .map(
+      (group) => `<tr>
+          <td class="path">${group.paths.map((p) => escapeHtml(p)).join("<br>")}<div class="detail">sha256 ${escapeHtml(group.hash.slice(0, 16))}...</div></td>
+          <td class="num">${formatSize(group.size)} x${group.paths.length}</td>
+          <td class="num">${formatSize(group.wasted)}</td>
+        </tr>`,
+    )
+    .join("\n        ");
+  return `<section>
+    <h2>Duplicate files <span class="muted">- ${formatSize(wasted)} could be reclaimed, nothing was deleted</span></h2>
+    <table>
+      <thead><tr><th>Paths</th><th>Size</th><th>Reclaimable</th></tr></thead>
+      <tbody>
+        ${rows}
+      </tbody>
+    </table>
+  </section>`;
+}
+
 function issuesSection(report: ScanReport): string {
   if (report.issues.length === 0) return "";
   const items = report.issues.map((issue) => `<li><code>${escapeHtml(issue.path)}</code>: ${escapeHtml(issue.message)}</li>`).join("\n      ");
@@ -143,6 +169,8 @@ export function renderHtml(report: ScanReport): string {
   )}
 
   ${junkSection(report)}
+
+  ${duplicatesSection(report)}
 
   ${issuesSection(report)}
 
